@@ -2,7 +2,7 @@
 
 An AI shopping assistant for skincare. Describe your skin, budget and concerns in plain language, and an agent recommends 2–3 products, with every claim backed by real reviews or ingredient data.
 
-> **Status: under construction.** Built in small pull requests; see [CLAUDE.md](CLAUDE.md) for the plan.
+> **Status: under construction.** Built in small pull requests; see [CLAUDE.md](CLAUDE.md) for the plan and the [learning log](docs/learning-log.md) for what each PR built and taught.
 > The demo video, architecture diagram and eval results will land here when the MVP is done.
 
 ## Repo layout
