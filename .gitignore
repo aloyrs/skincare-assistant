@@ -8,6 +8,10 @@
 # Kaggle CSVs are large and not ours to redistribute. Download them locally.
 data/
 
+# --- Downloaded models: never commit -----------------------------------------
+# The embedding model (about 90 MB) is downloaded here on first use.
+.cache/
+
 # --- Python ------------------------------------------------------------------
 __pycache__/
 *.py[cod]

@@ -51,3 +51,6 @@ testpaths = ["tests", "db/tests", "ingest/tests"]
 # importlib mode lets several folders each have their own tests/ without
 # module-name clashes.
 addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+    "model: uses the real embedding model (downloads about 90 MB on first run)",
+]
