@@ -1,0 +1,6 @@
+product_id,product_name,brand_name,primary_category,secondary_category,tertiary_category,price_usd,size,ingredients,highlights,rating,reviews,loves_count,variation_type
+P100,Test Night Cream,Test Brand,Skincare,Moisturizers,Night Creams,42.0,1.7 oz/ 50 mL,"['Water (Aqua, Eau), Glycerin, 1,2-Hexanediol, Pentylene', 'Glycol, Niacinamide*, Tocopherol. *Organic ingredient']","['Vegan', 'Good for: Dryness', 'Good for: Anti-Aging', 'Best for Dry, Combo, Normal Skin']",4.5413,1321,51000,Size
+P101,Test Routine Kit,Other Brand,Skincare,Value & Gift Sets,,65.0,,"['Gentle Cleanser:', 'Water, Glycerin, Coco-Glucoside', 'Daily Moisturizer:', 'Water,Squalane,Glycerin']","['Best for Oily Skin', 'Fragrance Free']",4.0,12.0,300,
+P102,Test Serum,Test Brand,Skincare,Treatments,Face Serums,18.5,,,,,,0,Size
+P200,Test Lipstick,Test Brand,Makeup,Lip,Lipstick,24.0,,['Castor Oil'],[],4.1,50,900,Color
+P201,Test Shampoo,Test Brand,Hair,Shampoo & Conditioner,Shampoo,30.0,,['Water'],[],3.9,20,100,Size

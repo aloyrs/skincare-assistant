@@ -1,4 +1,8 @@
-"""Test fixtures: each test gets its own throwaway database.
+"""Shared pytest fixtures: each test gets its own throwaway database.
+
+Loaded for every test folder by the root conftest.py (pytest_plugins), so
+db/, ingest/ and later packages all use the same fixtures. Only tests import
+this module; it needs pytest, which is a dev dependency.
 
 The server comes from DATABASE_URL (the Docker database locally, a service
 container in CI). Tests never touch the dev database itself: they create

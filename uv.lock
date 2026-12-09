@@ -6,6 +6,7 @@ requires-python = "==3.12.*"
 members = [
     "skincare-assistant",
     "skincare-db",
+    "skincare-ingest",
 ]
 
 [[package]]
@@ -136,6 +137,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "skincare-db" },
+    { name = "skincare-ingest" },
 ]
 
 [package.dev-dependencies]
@@ -145,7 +147,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "skincare-db", editable = "db" }]
+requires-dist = [
+    { name = "skincare-db", editable = "db" },
+    { name = "skincare-ingest", editable = "ingest" },
+]
 
 [package.metadata.requires-dev]
 dev = [
@@ -157,6 +162,17 @@ dev = [
 name = "skincare-db"
 version = "0.1.0"
 source = { editable = "db" }
+dependencies = [
+    { name = "psycopg", extra = ["binary"] },
+]
+
+[package.metadata]
+requires-dist = [{ name = "psycopg", extras = ["binary"], specifier = ">=3.3.10,<4" }]
+
+[[package]]
+name = "skincare-ingest"
+version = "0.1.0"
+source = { editable = "ingest" }
 dependencies = [
     { name = "psycopg", extra = ["binary"] },
 ]
