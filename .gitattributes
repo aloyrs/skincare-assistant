@@ -1,0 +1,11 @@
+# Store text files with LF line endings in the repo, whatever the OS.
+# Shell scripts and Makefiles with Windows (CRLF) endings break inside
+# Linux containers and on CI runners.
+* text=auto eol=lf
+
+# Binary files: never touch line endings.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.mp4 binary

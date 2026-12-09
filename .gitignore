@@ -1,0 +1,43 @@
+# --- Secrets: never commit ---------------------------------------------------
+# Real settings and API keys live only in .env on your machine.
+.env
+.env.*
+!.env.example
+
+# --- Raw data: never commit --------------------------------------------------
+# Kaggle CSVs are large and not ours to redistribute. Download them locally.
+data/
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# --- Node / Next.js ----------------------------------------------------------
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+
+# --- Logs --------------------------------------------------------------------
+*.log
+
+# --- Editors and OS ----------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Claude Code: personal settings ------------------------------------------
+.claude/settings.local.json
