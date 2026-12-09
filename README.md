@@ -11,7 +11,7 @@ An AI shopping assistant for skincare. Describe your skin, budget and concerns i
 web/      chat UI (Next.js)
 api/      agent loop + tools (FastAPI)
 db/       shared schema: SQL migrations + runner
-ingest/   loaders: CSV -> clean -> Postgres (products done; reviews in PR 5)
+ingest/   loaders: CSV -> clean -> chunk -> embed -> Postgres
 evals/    test questions + scoring script
 data/     raw CSVs (git-ignored; you create it)
 ```
@@ -25,6 +25,7 @@ Copy-Item .env.example .env   # bash: cp .env.example .env
 make up                       # starts Postgres + pgvector on localhost:5433
 make migrate                  # creates the tables (safe to re-run)
 make ingest-products          # loads skincare products from data/ (safe to re-run)
+make ingest-reviews           # embeds a 50k review sample locally, ~9 min (safe to re-run)
 make psql                     # SQL shell inside the database
 make down                     # stop (data is kept)
 ```
@@ -39,7 +40,7 @@ make check     # lint + tests, the same checks CI runs on every PR
 make format    # auto-fix code style
 ```
 
-The raw data is a public Kaggle dataset of skincare products and reviews (about 8k products and 1M reviews, scraped in March 2023). Download its CSVs into a `data/` folder at the repo root. Ingestion scripts arrive in PRs 4–5.
+The raw data is a public Kaggle dataset of skincare products and reviews (about 8k products and 1M reviews, scraped in March 2023). Download its CSVs into a `data/` folder at the repo root. Reviews are embedded on your machine with a small free model (downloaded once, about 90 MB); no API calls.
 
 ## License
 

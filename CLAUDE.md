@@ -12,9 +12,10 @@ An AI shopping assistant for skincare. A shopper describes their skin, budget an
 
 **Data.** Public data only: a public Kaggle dataset of beauty products and skincare reviews, scraped in March 2023. It has 8,000+ products across all categories and about 1M reviews covering about 2,000 skincare products, so the assistant covers **skincare only**. The user downloads the CSVs into `data/` (git-ignored). Discover column names by reading the CSV headers; don't guess them. Do not name the dataset's source retailer anywhere in the repo.
 
-**What the data looks like** (profiled in PR 4):
+**What the data looks like** (profiled in PRs 4 and 5):
 - `data/product_info.csv`: 8,494 products, all categories. Skincare = `primary_category == "Skincare"`: **2,420 products**, which are exactly the products the reviews cover (2,351 of them have reviews).
 - `data/reviews_*.csv` (5 files, split by size): about 1.09M review rows. First column is an unnamed index. Columns include `author_id, rating, is_recommended, helpfulness, submission_time, review_text, review_title, skin_type, product_id`. There is no review id column.
+- Reviews: 1,094,411 rows; 1,444 have no text (skipped); 524 are exact duplicates (after whitespace clean-up), leaving 1,092,443 usable. Author + product + date is *not* unique (885 clashes are real separate reviews), so the review id is a hash that includes the text. Median 50 words, 95% under 142, max 1,216. `is_recommended` is blank in 168k rows and `skin_type` in 112k: store NULL (unknown).
 - List-like fields (`ingredients`, `highlights`) are stored as Python-literal strings; read them with `ast.literal_eval`, never `eval`.
 - **Empty means unknown, not "none".** Only 792 products have skin types (from "Best for … Skin" tags), 1,667 have concerns ("Good for: …" tags), and 134 have no ingredient list. Filters must not treat an empty `ingredient_list` as "fragrance-free" or an empty `skin_types` as "suits everyone".
 - Known limit: about 20 products write ingredients without commas, so their `ingredient_list` is one long item.
@@ -101,9 +102,9 @@ skincare-assistant/
 
 - **OS:** Windows 11. The user works in **PowerShell**. Give commands in PowerShell syntax (e.g. `Copy-Item`, not `cp`) unless they're for bash/CI.
 - **Python:** the system `python` is 3.14. Always use uv-managed **Python 3.12** (`uv python pin 3.12`, `uv run …`). Never install packages globally.
-- **Make:** GNU Make 4.4.1 (installed via winget). Makefile recipes must stay shell-neutral: plain commands only, no bash-only or cmd-only syntax, no unquoted parentheses in `echo`. They must run in PowerShell/cmd, Git Bash and Linux CI.
+- **Make:** GNU Make 4.4.1 (installed via winget). Claude Code's own shell may not have it on PATH; prepend `$env:LOCALAPPDATA\Microsoft\WinGet\Packages\ezwinports.make_Microsoft.Winget.Source_8wekyb3d8bbwe\bin`. Makefile recipes must stay shell-neutral: plain commands only, no bash-only or cmd-only syntax, no unquoted parentheses in `echo`. They must run in PowerShell/cmd, Git Bash and Linux CI.
 - **Database port:** a separately installed PostgreSQL 15 Windows service owns port **5432**. The Docker database is exposed on **5433** (`POSTGRES_PORT` in `.env`). Code on the host connects to `localhost:5433`; code inside Docker connects to `db:5432`.
-- **Line endings:** `.gitattributes` forces LF. Keep it that way; CRLF breaks scripts in Linux containers.
+- **Line endings:** `.gitattributes` forces LF. Keep it that way; CRLF breaks scripts in Linux containers. The Windows system `python` writes CRLF from `write_text()`; edit files with the editor tools or `uv run python` with `newline="\n"`.
 
 ### Commands
 
@@ -115,6 +116,8 @@ make logs    follow logs
 make psql    SQL shell in the database
 make migrate start the database and apply new migrations
 make ingest-products  load the 2,420 skincare products (safe to re-run)
+make ingest-reviews   embed + load a 50k review sample, ~9 min (safe to re-run or stop)
+make ingest-reviews-full  all ~1.09M reviews, ~3 h; skips what is already embedded
 make lint    ruff check + ruff format --check (no changes)
 make format  fix style in place
 make test    pytest (loads .env; DB tests need `make up`)
@@ -137,11 +140,22 @@ make check   lint + test: exactly what CI runs
 - Schema changes are plain SQL files in `db/src/skincare_db/migrations/`, named `NNNN_description.sql` and applied in order by `python -m skincare_db.migrate` (`make migrate`). Each runs once, in its own transaction; `schema_migrations` records the version and a checksum.
 - **Never edit a migration that has been merged.** The runner refuses changed files. To change the schema, add the next numbered file.
 - Tables: `products`, `review_chunks` (with `embedding vector(384)` and a generated `content_tsv`), `request_logs`. Review chunks are unique on `(review_id, chunk_index)` so ingestion can be re-run safely.
-- The HNSW vector index and GIN full-text index are built in PR 5, after bulk loading.
+- Search indexes (migration 0006): HNSW on `embedding` with `vector_cosine_ops`, GIN on `content_tsv`. They were planned for after the bulk load, but embedding is the slow step, so they live in a migration and every database has them. Vector queries must use the cosine-distance operator `<=>` to use the index.
 - Database tests use the shared fixtures in `skincare_db/testing.py`: each test gets a fresh `skincare_test_<random>` database that is dropped afterwards, so the dev data is never touched. Locally they skip if the database is down; in CI they fail.
 - **Never empty or truncate `products` to reload it.** `review_chunks` references it with `ON DELETE CASCADE`, so that would delete every embedded review. Ingestion upserts (`INSERT … ON CONFLICT DO UPDATE`).
 - Ingestion tests use small handmade fixture CSVs in `ingest/tests/fixtures/` with made-up products and only the columns the code reads. CI never sees the real data.
 - Use psycopg 3 with raw SQL and `%s` parameters. Never build SQL by string formatting; use `psycopg.sql.Identifier` for names.
+
+### Reviews and embeddings
+
+- Model: `sentence-transformers/all-MiniLM-L6-v2` via **fastembed** (ONNX Runtime, no PyTorch), defined once in `skincare_ingest/embeddings.py` (`MODEL_NAME`, `LocalEmbedder`). Vectors are normalised (length 1). Every row records `embedding_model`. **Search (PR 8) must embed questions with the same model**, or the numbers are not comparable.
+- The model downloads (about 90 MB) into `.cache/models/` (git-ignored). CI caches that folder. Tests that need the real model are marked `@pytest.mark.model`; all other tests use `skincare_ingest.testing.FakeEmbedder`.
+- `review_id` = first 32 hex chars of SHA-256 over `author_id, product_id, submission_time, review_text` joined by `\x1f`. Never change this recipe: every stored review would get a new id and be embedded again.
+- Known limit, seen on real data: the small model matches topic more than meaning, so "didn't break me out" ranks reviews saying "broke me out" highest. Keyword search (PR 8), the reranker (PR 18) and the evals exist partly for this.
+- Chunks: title first, then sentences packed up to 150 words (about 200 tokens; the model ignores text past 256 tokens). About 1.05 chunks per review.
+- `--sample N` takes each product's 1st review, then each product's 2nd, and so on (in review-id order), so every product is covered and a bigger sample contains the smaller one.
+- Ingestion skips review ids already in `review_chunks` *before* embedding, commits every 2,000 reviews, and loads via COPY into a temp staging table + `INSERT … ON CONFLICT DO NOTHING`. Stopping it is safe; re-running continues.
+- Speed on the user's laptop (Ryzen 5 5600X): about 100 reviews/s end to end (embedding alone 130/s after sorting each batch by length; 36/s without). The 50k sample takes about 9 minutes and gives 52,584 chunks over all 2,351 reviewed products; a re-run takes about 20 s. fastembed's `parallel=` option breaks on Windows; don't use it.
 
 ## Rules
 
@@ -242,7 +256,7 @@ Twenty MVP PRs in six phases (about one weekend each), then five stretch PRs. Re
 | [x] | 1 | Repo skeleton | CLAUDE.md (project brief + this PR list), folders (web, api, ingest, evals, data), README stub, .gitignore covering .env and data/, .env.example, docker-compose.yml with Postgres + pgvector, a Makefile of short commands | `make up` starts Postgres and you can connect; `git status` shows no data or .env files |
 | [x] | 2 | CI and code style | GitHub Actions running linters (automatic style checkers) and tests on every PR | The PR shows a green check |
 | [x] | 3 | Database schema | Migrations (versioned scripts that create tables) for products, review_chunks and request_logs | `make migrate` creates all three tables |
-| [ ] | 4 | Product ingestion | `ingest/products.py`: reads the products CSV, keeps skincare, cleans prices and ingredients, extracts skin-type info where the data has it, loads the products table | Row count matches the CSV; cleaning rules have tests |
+| [x] | 4 | Product ingestion | `ingest/products.py`: reads the products CSV, keeps skincare, cleans prices and ingredients, extracts skin-type info where the data has it, loads the products table | Row count matches the CSV; cleaning rules have tests |
 | [ ] | 5 | Review ingestion + embeddings | `ingest/reviews.py`: chunks reviews, embeds them locally, loads review_chunks, builds the vector and full-text indexes; a `--sample` flag; skips rows already embedded | A 50k-review sample loads; running it again adds nothing |
 
 ### Phase 2: Backend and agent
