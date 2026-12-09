@@ -227,7 +227,7 @@ Every design choice is backed by a number from a fixed eval set.
 3. Claude Code creates the branch, writes code and tests, runs them locally, and verifies the "Done when" condition.
 4. Claude Code opens the PR with `gh pr create` using the template below, then gives the teaching-mode walkthrough.
 5. The user reads the diff, runs it, asks questions, and merges.
-6. Each PR's branch ticks the previous PR's box in the checklist below and adds that PR to `docs/learning-log.md` (a row in "At a glance" plus a short section: in one line, what it built, biggest lesson, try it, new words; update "Where we are"). Nobody commits directly to `main`.
+6. Each PR's branch ticks the previous PR's box in the checklist below and adds one row for that PR to `docs/learning-log.md` (what it built, the lesson worth keeping; one short line each, no extra sections). Nobody commits directly to `main`.
 
 **PR description template**
 
