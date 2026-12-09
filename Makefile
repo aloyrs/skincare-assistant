@@ -1,9 +1,10 @@
 # Short commands for the project. Run `make` (or `make help`) to list them.
-# Recipes are plain `docker compose` calls so they behave the same in
-# PowerShell, Git Bash, macOS/Linux and CI. Avoid shell-specific syntax here.
+# Recipes are plain `docker compose` / `uv run` calls so they behave the same
+# in PowerShell, Git Bash, macOS/Linux and CI. Avoid shell-specific syntax here.
+# `uv run --env-file .env` loads settings such as DATABASE_URL from .env.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down ps logs psql check-env lint format test check
+.PHONY: help up down ps logs psql migrate check-env lint format test check
 
 help:
 	@echo Available commands:
@@ -12,6 +13,7 @@ help:
 	@echo   make ps     - show running containers
 	@echo   make logs   - follow container logs, Ctrl+C to exit
 	@echo   make psql   - open a SQL shell in the database
+	@echo   make migrate - start the database and apply new migrations
 	@echo   make lint   - check code style without changing files
 	@echo   make format - fix code style in place
 	@echo   make test   - run the tests
@@ -27,8 +29,9 @@ format:
 	uv run ruff check --fix .
 	uv run ruff format .
 
-test:
-	uv run pytest
+# Tests need DATABASE_URL, so they load .env too.
+test: check-env
+	uv run --env-file .env pytest
 
 check: lint test
 
@@ -53,3 +56,8 @@ logs: check-env
 
 psql: check-env
 	docker compose exec db psql
+
+# --- Database -----------------------------------------------------------------
+
+migrate: up
+	uv run --env-file .env python -m skincare_db.migrate
