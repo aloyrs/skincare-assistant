@@ -1,0 +1,12 @@
+[project]
+name = "skincare-ingest"
+version = "0.1.0"
+description = "Offline jobs that load the raw CSVs into Postgres"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "psycopg[binary]>=3.3.10,<4",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

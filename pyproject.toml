@@ -1,6 +1,6 @@
 # Root of the Python workspace.
-# Members: db/ (shared schema + migrations). api/, ingest/ and evals/ join in
-# later PRs (4, 6, 14), each with its own dependencies. They share this
+# Members: db/ (shared schema + migrations), ingest/ (CSV loaders).
+# api/ and evals/ join in later PRs (6, 14), each with its own dependencies. They share this
 # lockfile, the dev tools below, and the ruff and pytest settings.
 
 [project]
@@ -10,10 +10,11 @@ description = "AI shopping assistant for skincare: agent + hybrid RAG over produ
 requires-python = ">=3.12,<3.13"
 # Every workspace member is listed here so a plain `uv sync` installs them all
 # into one dev environment.
-dependencies = ["skincare-db"]
+dependencies = ["skincare-db", "skincare-ingest"]
 
 [tool.uv.sources]
 skincare-db = { workspace = true }
+skincare-ingest = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -26,13 +27,13 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["db"]
+members = ["db", "ingest"]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
 # Where our own packages live, so imports of them are sorted as first-party.
-src = ["db/src"]
+src = ["db/src", "ingest/src"]
 
 [tool.ruff.lint]
 select = [
@@ -46,7 +47,7 @@ select = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "db/tests"]
+testpaths = ["tests", "db/tests", "ingest/tests"]
 # importlib mode lets several folders each have their own tests/ without
 # module-name clashes.
 addopts = "-ra --strict-markers --import-mode=importlib"

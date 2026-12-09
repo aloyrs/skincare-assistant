@@ -4,7 +4,7 @@
 # `uv run --env-file .env` loads settings such as DATABASE_URL from .env.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down ps logs psql migrate check-env lint format test check
+.PHONY: help up down ps logs psql migrate ingest-products check-env lint format test check
 
 help:
 	@echo Available commands:
@@ -14,6 +14,7 @@ help:
 	@echo   make logs   - follow container logs, Ctrl+C to exit
 	@echo   make psql   - open a SQL shell in the database
 	@echo   make migrate - start the database and apply new migrations
+	@echo   make ingest-products - load skincare products from data/product_info.csv
 	@echo   make lint   - check code style without changing files
 	@echo   make format - fix code style in place
 	@echo   make test   - run the tests
@@ -61,3 +62,7 @@ psql: check-env
 
 migrate: up
 	uv run --env-file .env python -m skincare_db.migrate
+
+# Safe to re-run: products are upserted, never deleted.
+ingest-products: migrate
+	uv run --env-file .env python -m skincare_ingest.products
