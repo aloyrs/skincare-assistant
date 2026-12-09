@@ -12,6 +12,13 @@ An AI shopping assistant for skincare. A shopper describes their skin, budget an
 
 **Data.** Public data only: a public Kaggle dataset of beauty products and skincare reviews, scraped in March 2023. It has 8,000+ products across all categories and about 1M reviews covering about 2,000 skincare products, so the assistant covers **skincare only**. The user downloads the CSVs into `data/` (git-ignored). Discover column names by reading the CSV headers; don't guess them. Do not name the dataset's source retailer anywhere in the repo.
 
+**What the data looks like** (profiled in PR 4):
+- `data/product_info.csv`: 8,494 products, all categories. Skincare = `primary_category == "Skincare"`: **2,420 products**, which are exactly the products the reviews cover (2,351 of them have reviews).
+- `data/reviews_*.csv` (5 files, split by size): about 1.09M review rows. First column is an unnamed index. Columns include `author_id, rating, is_recommended, helpfulness, submission_time, review_text, review_title, skin_type, product_id`. There is no review id column.
+- List-like fields (`ingredients`, `highlights`) are stored as Python-literal strings; read them with `ast.literal_eval`, never `eval`.
+- **Empty means unknown, not "none".** Only 792 products have skin types (from "Best for … Skin" tags), 1,667 have concerns ("Good for: …" tags), and 134 have no ingredient list. Filters must not treat an empty `ingredient_list` as "fragrance-free" or an empty `skin_types` as "suits everyone".
+- Known limit: about 20 products write ingredients without commas, so their `ingredient_list` is one long item.
+
 **Principle.** Ship the MVP end to end before touching any stretch item. A finished, measured MVP beats a half-built big system.
 
 ### MVP (must ship)
@@ -107,6 +114,7 @@ make ps      show running containers
 make logs    follow logs
 make psql    SQL shell in the database
 make migrate start the database and apply new migrations
+make ingest-products  load the 2,420 skincare products (safe to re-run)
 make lint    ruff check + ruff format --check (no changes)
 make format  fix style in place
 make test    pytest (loads .env; DB tests need `make up`)
@@ -117,8 +125,8 @@ make check   lint + test: exactly what CI runs
 
 ### Python workspace and CI
 
-- The root `pyproject.toml` is a **uv workspace root** (not a package). It holds the shared dev tools (ruff, pytest), the ruff and pytest config, and the single `uv.lock`. Members so far: `db/` (package `skincare_db`). `api/`, `ingest/` and `evals/` are added as workspace members (each with its own `pyproject.toml` and dependencies) when their first code lands. Each new member is also added to the root `dependencies` and `[tool.uv.sources]` (so `uv sync` installs everything) and to ruff's `src` list.
-- Repo-level tests live in `tests/`; member packages keep their own tests in their folder. Add new test folders to `testpaths` in the root `pyproject.toml`.
+- The root `pyproject.toml` is a **uv workspace root** (not a package). It holds the shared dev tools (ruff, pytest), the ruff and pytest config, and the single `uv.lock`. Members so far: `db/` (package `skincare_db`), `ingest/` (package `skincare_ingest`). `api/` and `evals/` are added as workspace members (each with its own `pyproject.toml` and dependencies) when their first code lands. Each new member is also added to the root `dependencies` and `[tool.uv.sources]` (so `uv sync` installs everything) and to ruff's `src` list.
+- Repo-level tests live in `tests/`; member packages keep their own tests in their folder. The shared database fixtures (`server_url`, `empty_db`, `migrated_db`) live in `skincare_db/testing.py` and are loaded for every folder by the root `conftest.py`. Add new test folders to `testpaths` in the root `pyproject.toml`.
 - After changing dependencies, run `uv lock` and commit `uv.lock`. CI runs `uv sync --locked`, which fails if the lockfile is stale.
 - CI (`.github/workflows/ci.yml`, job `checks`) starts a `pgvector/pgvector:pg17` service container on port 5433, copies `.env.example` to `.env`, applies migrations, runs `make check` and validates `docker-compose.yml`. `main` is branch-protected: the `checks` status must pass before merging.
 - ruff also formats Python code blocks inside Markdown files.
@@ -130,7 +138,9 @@ make check   lint + test: exactly what CI runs
 - **Never edit a migration that has been merged.** The runner refuses changed files. To change the schema, add the next numbered file.
 - Tables: `products`, `review_chunks` (with `embedding vector(384)` and a generated `content_tsv`), `request_logs`. Review chunks are unique on `(review_id, chunk_index)` so ingestion can be re-run safely.
 - The HNSW vector index and GIN full-text index are built in PR 5, after bulk loading.
-- Database tests use the fixtures in `db/tests/conftest.py`: each test gets a fresh `skincare_test_<random>` database that is dropped afterwards, so the dev data is never touched. Locally they skip if the database is down; in CI they fail.
+- Database tests use the shared fixtures in `skincare_db/testing.py`: each test gets a fresh `skincare_test_<random>` database that is dropped afterwards, so the dev data is never touched. Locally they skip if the database is down; in CI they fail.
+- **Never empty or truncate `products` to reload it.** `review_chunks` references it with `ON DELETE CASCADE`, so that would delete every embedded review. Ingestion upserts (`INSERT … ON CONFLICT DO UPDATE`).
+- Ingestion tests use small handmade fixture CSVs in `ingest/tests/fixtures/` with made-up products and only the columns the code reads. CI never sees the real data.
 - Use psycopg 3 with raw SQL and `%s` parameters. Never build SQL by string formatting; use `psycopg.sql.Identifier` for names.
 
 ## Rules
@@ -231,7 +241,7 @@ Twenty MVP PRs in six phases (about one weekend each), then five stretch PRs. Re
 |---|---|---|---|---|
 | [x] | 1 | Repo skeleton | CLAUDE.md (project brief + this PR list), folders (web, api, ingest, evals, data), README stub, .gitignore covering .env and data/, .env.example, docker-compose.yml with Postgres + pgvector, a Makefile of short commands | `make up` starts Postgres and you can connect; `git status` shows no data or .env files |
 | [x] | 2 | CI and code style | GitHub Actions running linters (automatic style checkers) and tests on every PR | The PR shows a green check |
-| [ ] | 3 | Database schema | Migrations (versioned scripts that create tables) for products, review_chunks and request_logs | `make migrate` creates all three tables |
+| [x] | 3 | Database schema | Migrations (versioned scripts that create tables) for products, review_chunks and request_logs | `make migrate` creates all three tables |
 | [ ] | 4 | Product ingestion | `ingest/products.py`: reads the products CSV, keeps skincare, cleans prices and ingredients, extracts skin-type info where the data has it, loads the products table | Row count matches the CSV; cleaning rules have tests |
 | [ ] | 5 | Review ingestion + embeddings | `ingest/reviews.py`: chunks reviews, embeds them locally, loads review_chunks, builds the vector and full-text indexes; a `--sample` flag; skips rows already embedded | A 50k-review sample loads; running it again adds nothing |
 
