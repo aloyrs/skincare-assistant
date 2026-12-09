@@ -1,0 +1,33 @@
+# Skincare Shopping Assistant
+
+An AI shopping assistant for skincare. Describe your skin, budget and concerns in plain language, and an agent recommends 2–3 products, with every claim backed by real reviews or ingredient data.
+
+> **Status: under construction.** Built in small pull requests; see [CLAUDE.md](CLAUDE.md) for the plan.
+> The demo video, architecture diagram and eval results will land here when the MVP is done.
+
+## Repo layout
+
+```
+web/      chat UI (Next.js)
+api/      agent loop + tools (FastAPI)
+ingest/   scripts that load the raw data into Postgres
+evals/    test questions + scoring script
+data/     raw CSVs (git-ignored; you create it)
+```
+
+## Quickstart
+
+Requires Docker Desktop and GNU Make.
+
+```powershell
+Copy-Item .env.example .env   # bash: cp .env.example .env
+make up                       # starts Postgres + pgvector on localhost:5433
+make psql                     # SQL shell inside the database
+make down                     # stop (data is kept)
+```
+
+The raw data is a public Kaggle dataset of skincare products and reviews (about 8k products and 1M reviews, scraped in March 2023). Download its CSVs into a `data/` folder at the repo root. Ingestion scripts arrive in PRs 4–5.
+
+## License
+
+[MIT](LICENSE)

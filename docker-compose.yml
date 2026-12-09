@@ -1,0 +1,29 @@
+# Local stack. `make up` starts it; `make down` stops it.
+# PR 1: database only. The api service arrives in PR 6, web in PR 13.
+
+services:
+  db:
+    # Postgres 17 with the pgvector extension already installed.
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Let `psql` inside the container connect without extra flags.
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: ${POSTGRES_DB}
+    ports:
+      # host:container. Host defaults to 5433 so it never clashes with a
+      # Postgres installed directly on the machine (which usually owns 5432).
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      # Database files live in a named volume, so data survives restarts.
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # "Container started" is not "database ready"; this tells them apart.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:
