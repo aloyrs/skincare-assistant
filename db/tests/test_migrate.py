@@ -173,3 +173,15 @@ def test_negative_price_is_rejected(migrated_db: str) -> None:
         conn.execute(
             "INSERT INTO products (product_id, name, brand, price_usd) VALUES ('P2', 'X', 'Y', -1)"
         )
+
+
+def test_review_search_indexes_exist(migrated_db: str) -> None:
+    with psycopg.connect(migrated_db) as conn:
+        indexes = dict(
+            conn.execute(
+                "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'review_chunks'"
+            )
+        )
+    # The vector index must use cosine ops, or `<=>` queries can't use it.
+    assert "USING hnsw (embedding vector_cosine_ops)" in indexes["review_chunks_embedding_idx"]
+    assert "USING gin (content_tsv)" in indexes["review_chunks_content_tsv_idx"]
