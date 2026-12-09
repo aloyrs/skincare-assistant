@@ -59,6 +59,16 @@ jobs:
         # --locked fails if uv.lock is out of date with pyproject.toml.
         run: uv sync --locked
 
+      - name: Cache the embedding model
+        # The `model` tests download about 90 MB on first use. Keep it between
+        # runs. A new key is saved when embeddings.py (which names the model)
+        # changes; until then the previous copy is restored and reused.
+        uses: actions/cache@v6
+        with:
+          path: .cache/models
+          key: embedding-model-${{ hashFiles('ingest/src/skincare_ingest/embeddings.py') }}
+          restore-keys: embedding-model-
+
       - name: Apply migrations to the CI database
         # Not `make migrate`: that also runs `docker compose up`, but here the
         # database is the service container above.

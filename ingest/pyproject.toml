@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Offline jobs that load the raw CSVs into Postgres"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    # Runs the embedding model with ONNX Runtime: about 140 MB installed,
+    # versus about 1 GB for the PyTorch-based sentence-transformers.
+    "fastembed>=0.9.1,<0.10",
     "psycopg[binary]>=3.3.10,<4",
 ]
 
