@@ -1,0 +1,273 @@
+# CLAUDE.md
+
+Project brief, rules and PR plan for Claude Code. Read this at the start of every session: it is the only shared memory between sessions.
+
+## Project brief
+
+An AI shopping assistant for skincare. A shopper describes their skin, budget and concerns in plain language, and an agent recommends 2–3 products, with every claim backed by real reviews or ingredient data.
+
+**Problem.** Beauty sites have thousands of products and millions of reviews, but shoppers still filter by brand and price and then read reviews by hand. Questions like "won't break out oily skin, under $50, fragrance-free" are hard to answer with keyword search.
+
+**Who it's for.** Shoppers in APAC markets. The MVP works in English with US-dollar prices; a second language (Chinese or Malay) and local currencies are stretch goals.
+
+**Data.** Public data only: a public Kaggle dataset of beauty products and skincare reviews, scraped in March 2023. It has 8,000+ products across all categories and about 1M reviews covering about 2,000 skincare products, so the assistant covers **skincare only**. The user downloads the CSVs into `data/` (git-ignored). Discover column names by reading the CSV headers; don't guess them. Do not name the dataset's source retailer anywhere in the repo.
+
+**Principle.** Ship the MVP end to end before touching any stretch item. A finished, measured MVP beats a half-built big system.
+
+### MVP (must ship)
+
+- Chat UI with streaming answers and product recommendation cards
+- Agent with four tools: structured product search, semantic review search, ingredient lookup, product comparison
+- Hybrid retrieval (keyword + vector) over review chunks, with reranking
+- Grounded answers: every recommendation cites the review or ingredient it relies on
+- Guardrails: no medical claims, honest "no good match" answers, budget and constraint checks
+- Offline eval suite (200 labelled queries) run in CI, results in the README
+- Request logging, an exact-match answer cache, one-command local setup (`make demo`) and a 2-minute demo video
+
+### Stretch (only after MVP)
+
+- Second language (Chinese or Malay) and multi-currency prices (SGD, MYR, AUD)
+- Model routing: small model for simple filter queries, larger model for multi-step reasoning
+- Semantic cache for reworded questions, reused only when hard filters (budget, skin type) match exactly
+- Observability dashboard: latency, cost and failure rate per query type
+- Load test with a published p95 latency under concurrent users
+- A technical blog post on the eval results and tradeoffs (not a PR; the user writes it)
+
+## Architecture
+
+Request path, left to right:
+
+```
+browser (web/) ──SSE──▶ api/ ──▶ answer cache? ──hit──▶ return cached answer
+                              │
+                              └─miss─▶ agent loop ◀──▶ Claude API
+                                          │
+                                          ▼
+                     tools: product_search · review_search · get_ingredients · compare_products
+                                          │
+                                          ▼
+                     Postgres (one database): products table + review_chunks (pgvector + full-text)
+                                          ▲
+                     ingest/ (offline job: CSV → clean → chunk → embed → load)
+```
+
+- **Only the agent loop talks to Claude.** Tools are plain Python functions over Postgres.
+- **One Postgres database** holds products, review chunks (with embeddings and a full-text index) and request logs. No separate vector database.
+- **evals/** sends questions through the API and scores the answers; a 20-question smoke set runs in CI.
+
+### Repo layout
+
+```
+skincare-assistant/
+├── CLAUDE.md           this file
+├── web/                chat UI (Next.js)
+├── api/                agent loop + tools (FastAPI)
+├── ingest/             scripts that load the Kaggle data
+├── evals/              200 test questions + scoring script
+├── data/               raw Kaggle CSVs (git-ignored, never committed)
+├── Makefile            short commands: make up, make migrate, make demo
+├── docker-compose.yml  starts Postgres, api and web together
+└── README.md           demo video, diagram, eval results
+```
+
+### Caching (all local or built in)
+
+1. **Prompt caching:** on Anthropic's side, enabled with one setting on the system prompt and tool list. The biggest cost saver (PR 21).
+2. **Answer cache:** in memory in the backend, keyed by the normalised, hashed question (PR 19). Add Redis in Docker only if it must survive restarts.
+3. **Embedding cache:** embeddings stored in Postgres, so ingestion never embeds the same review twice (PR 5).
+
+## Tech stack
+
+| Area | Choice |
+|---|---|
+| Frontend | Next.js (TypeScript), streaming via server-sent events |
+| Backend | Python 3.12, FastAPI, Anthropic Python SDK; **uv** for packages and Python versions; pytest |
+| Data | Postgres 17 with pgvector (`pgvector/pgvector:pg17` image), Postgres full-text search for the keyword side |
+| Embeddings | `all-MiniLM-L6-v2` (384 dimensions), runs locally for free; a multilingual model replaces it in PR 24 |
+| Claude models | Names set in `.env` (`CLAUDE_AGENT_MODEL`, `CLAUDE_JUDGE_MODEL`), never hard-coded: a Sonnet model for the agent, a Haiku model for the eval judge |
+| Evals | `evals/run.py`; 20-question smoke set in GitHub Actions |
+| Linters | ruff (Python), ESLint (TypeScript) |
+| Run | Docker Compose on the laptop; nothing is hosted. The Claude API is the only cloud part |
+
+## Local environment
+
+- **OS:** Windows 11. The user works in **PowerShell**. Give commands in PowerShell syntax (e.g. `Copy-Item`, not `cp`) unless they're for bash/CI.
+- **Python:** the system `python` is 3.14. Always use uv-managed **Python 3.12** (`uv python pin 3.12`, `uv run …`). Never install packages globally.
+- **Make:** GNU Make 4.4.1 (installed via winget). Makefile recipes must stay shell-neutral: plain commands only, no bash-only or cmd-only syntax, no unquoted parentheses in `echo`. They must run in PowerShell/cmd, Git Bash and Linux CI.
+- **Database port:** a separately installed PostgreSQL 15 Windows service owns port **5432**. The Docker database is exposed on **5433** (`POSTGRES_PORT` in `.env`). Code on the host connects to `localhost:5433`; code inside Docker connects to `db:5432`.
+- **Line endings:** `.gitattributes` forces LF. Keep it that way; CRLF breaks scripts in Linux containers.
+
+### Commands
+
+```
+make up      start the database (waits for the healthcheck)
+make down    stop containers; data stays in the pgdata volume
+make ps      show running containers
+make logs    follow logs
+make psql    SQL shell in the database
+```
+
+Later PRs add `make migrate` (PR 3) and `make demo` (PR 20).
+
+## Rules
+
+**Workflow**
+- One PR per Claude Code session: plan → build → review → merge. Start each PR in plan mode and wait for approval before editing files.
+- Work on a branch named `pr-NN-short-name` (e.g. `pr-03-database-schema`). Never commit directly to `main`. Open the PR with `gh pr create`.
+- One PR = one idea, small enough to read in 20–30 minutes. If it grows, split it and say so.
+- Don't start the next PR's work. If something belongs in a later PR, note it in the PR description instead.
+
+**Tests**
+- Every PR includes tests, and they run locally before the PR is opened. Report failures honestly.
+- Unit and integration tests use **recorded Claude responses** (mocks/fixtures). Tests never call the real Claude API or spend credit.
+- From PR 17 on, the eval smoke set must pass before merging. Every change after PR 17 is judged against the recorded baseline.
+
+**Secrets and public-repo hygiene**
+- The repo is **public**. The API key never appears in code, chat, logs, commits or PR text. It lives only in the local `.env` and, from PR 17, in the GitHub Actions secret `ANTHROPIC_API_KEY`.
+- `.env` and `data/` are never committed. Check `git status` before every commit.
+- Keep repo files about the project only: no hiring or career material, no employer references, no personal details. Don't name the dataset's source retailer.
+
+**Code**
+- Claude model names come from settings read from `.env`; never hard-code them.
+- Typed request/response schemas in FastAPI. Validate Claude's structured output against a schema.
+
+**"You write" PRs (9 and 14)**
+- The user writes PR 9 (agent loop) and PR 14 (eval harness) by hand. Claude Code explains, answers questions and reviews, but does **not** write the implementation unless the user explicitly asks for a specific piece. The user must be able to explain every line of every PR, and these two most of all.
+
+## Teaching mode
+
+The user is learning as they build. For every PR:
+
+**Before writing any code**, explain in plain language:
+1. **Why this PR exists:** the problem it solves and what would break or be missing without it.
+2. **How it fits the architecture:** which part of the system it touches and what earlier/later PRs it connects to.
+3. **Alternatives considered:** the realistic options, and why this choice won (cost, simplicity, what the evals will show, etc.).
+4. **New terms:** define every term that hasn't come up in an earlier PR, in one or two plain sentences.
+
+Then show the plan and wait for approval.
+
+**After writing the code**, walk through the key files: what each one does, the few lines that matter most, and **what to look for when reviewing**, such as edge cases, design decisions worth questioning, and how to run and check it yourself.
+
+## Evaluation plan
+
+Every design choice is backed by a number from a fixed eval set.
+
+**Eval set (200 hand-labelled queries):** 120 normal shopping questions, 40 hard multi-constraint, 20 that should get "no good match", 20 adversarial (medical claims, prompt injection in reviews). Each has expected products or an expected behaviour. Claude drafts each question with candidate products pulled from the database; the user approves or fixes every label. Prompt-injection cases use planted fake reviews kept in a **test-only table**.
+
+| Metric | How it's measured | Target |
+|---|---|---|
+| Retrieval recall@5 | Expected product appears in the top 5 retrieved | Set after baseline run |
+| Groundedness | Share of claims traceable to a cited review or ingredient (LLM judge, spot-checked by hand) | 95%+ |
+| Constraint accuracy | Recommendations within budget, skin type and exclusions | 99%+ |
+| Correct refusal | Medical and no-match queries handled honestly | 100% on the 40 cases |
+| Latency | p50 and p95, end to end | p95 under 5 s |
+| Cost | USD per query, averaged over the set | Set after baseline run |
+
+**Ablations (one change at a time):**
+1. Vector search only vs hybrid vs hybrid + reranker
+2. Chunk size: whole review vs 200-token chunks
+3. Small model vs large model vs routing between them (stretch, PR 21)
+4. With vs without prompt caching: cost and latency only, since answers should not change (stretch, PR 21)
+
+**Reporting:** one results table in the README, a chart of quality against cost per configuration, and a short note on the tradeoff chosen and why.
+
+## PR workflow
+
+1. The user says "Let's do PR N from CLAUDE.md".
+2. Claude Code gives the teaching-mode explanation, then the plan, and waits for approval.
+3. Claude Code creates the branch, writes code and tests, runs them locally, and verifies the "Done when" condition.
+4. Claude Code opens the PR with `gh pr create` using the template below, then gives the teaching-mode walkthrough.
+5. The user reads the diff, runs it, asks questions, merges, and ticks the box in the checklist below.
+
+**PR description template**
+
+```
+## What changed
+<bullets>
+
+## Why
+<the problem this solves; how it fits the plan>
+
+## How to test
+<exact PowerShell commands, and what you should see>
+
+## Done when
+<the checklist condition, and how it was verified>
+```
+
+## PR checklist
+
+Twenty MVP PRs in six phases (about one weekend each), then five stretch PRs. Record the eval baseline right after PR 17. Tick a box after the PR is merged.
+
+### Phase 1: Setup and data
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 1 | Repo skeleton | CLAUDE.md (project brief + this PR list), folders (web, api, ingest, evals, data), README stub, .gitignore covering .env and data/, .env.example, docker-compose.yml with Postgres + pgvector, a Makefile of short commands | `make up` starts Postgres and you can connect; `git status` shows no data or .env files |
+| [ ] | 2 | CI and code style | GitHub Actions running linters (automatic style checkers) and tests on every PR | The PR shows a green check |
+| [ ] | 3 | Database schema | Migrations (versioned scripts that create tables) for products, review_chunks and request_logs | `make migrate` creates all three tables |
+| [ ] | 4 | Product ingestion | `ingest/products.py`: reads the products CSV, keeps skincare, cleans prices and ingredients, extracts skin-type info where the data has it, loads the products table | Row count matches the CSV; cleaning rules have tests |
+| [ ] | 5 | Review ingestion + embeddings | `ingest/reviews.py`: chunks reviews, embeds them locally, loads review_chunks, builds the vector and full-text indexes; a `--sample` flag; skips rows already embedded | A 50k-review sample loads; running it again adds nothing |
+
+### Phase 2: Backend and agent
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 6 | API server skeleton | FastAPI app, `/health` endpoint, settings read from .env (including Claude model names), Anthropic SDK client, structured logs | `/health` returns OK inside Docker |
+| [ ] | 7 | Product tools | product_search, get_ingredients, compare_products, with unit tests on a test database | Tests pass for budget, skin type and exclusion filters |
+| [ ] | 8 | Review search | review_search with vector, keyword and hybrid modes; hybrid merges both lists by rank (reciprocal rank fusion) | A test shows "no breakouts" finds reworded reviews |
+| [ ] | 9 | Agent loop (*user writes*) | Tool-use loop with a max number of rounds, tool-error handling and timeouts; system prompt; `POST /ask` | A real question returns an answer that used at least 2 tools |
+| [ ] | 10 | Structured output + guardrails | JSON schema for recommendations with citations, validation with one retry; medical-claim refusal; honest no-match answer; constraint checker | Bad JSON is retried; over-budget picks are blocked |
+| [ ] | 11 | Streaming | `POST /ask/stream` using server-sent events | Words arrive one by one in the terminal |
+| [ ] | 12 | Request logging | One request_logs row per question: model, tokens, cost, latency, tools used, errors | Cost per question is visible in the table |
+
+### Phase 3: Frontend
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 13 | Chat UI | Next.js chat page: streaming text, product cards with citation links, loading and error states | A full question works end to end in the browser |
+
+### Phase 4: Evals
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 14 | Eval harness (*user writes*) | `evals/run.py`: sends each case through the API, scores recall@5, constraint accuracy, refusals, latency and cost, writes a results file | Prints a scorecard for 10 sample cases |
+| [ ] | 15 | Eval dataset | 200 cases: 120 normal, 40 multi-constraint, 20 no-match, 20 adversarial. Candidate products pulled from the database; prompt-injection cases use planted test reviews | Claude drafts; the user has checked every label |
+| [ ] | 16 | Groundedness judge | LLM-as-judge scorer, plus 20 answers the user grades by hand to check the judge | The judge's grades have been compared with the user's and the rubric fixed where they differ |
+| [ ] | 17 | CI eval gate | 20-question smoke set on every PR, run against a small fixture dataset that contains every product those questions expect; full 200 run on demand; API key from a GitHub secret | A PR that breaks retrieval fails CI; baseline recorded |
+
+### Phase 5: Improve
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 18 | Reranker + ablation runner | Optional reranking step with a small local cross-encoder model; `evals/ablate.py` runs each configuration and writes a comparison table | Table of vector vs hybrid vs hybrid + reranker |
+| [ ] | 19 | Exact-match answer cache | Normalised, hashed question cache in the API server, behind a feature flag, off during evals | A repeated question returns instantly with no Claude call |
+
+### Phase 6: Package
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 20 | README + one-command setup | README with demo video, diagram, eval results and tradeoffs; `make demo` loads sample data and starts everything | A fresh clone runs with one command |
+
+### Stretch (after the MVP; do 21 and 22 first)
+
+| ✓ | # | PR | What changes | Done when |
+|---|---|---|---|---|
+| [ ] | 21 | Model routing + prompt caching | Simple questions go to a small model; prompt caching on the system prompt and tool list | README shows cost per question before and after, with eval scores held |
+| [ ] | 22 | Semantic cache | Reuse an answer only if meaning similarity passes a threshold AND hard filters match exactly; near-miss eval pairs ($30 vs $50) | Hit rate and wrong-hit rate reported; wrong hits at 0% |
+| [ ] | 23 | Dashboard | `/dashboard` page reading request_logs: cost per question, p95 latency, cache hit rate, error rate | Charts update after running the eval suite |
+| [ ] | 24 | Multilingual + currencies | Chinese or Malay questions with a multilingual embedding model; SGD, MYR and AUD prices converted from USD; language eval cases | Non-English eval cases pass at a similar rate to English |
+| [ ] | 25 | Load test | `loadtest/` scripts with k6 or Locust | README reports p95 latency under concurrent users |
+
+## User-only tasks
+
+These need the user's accounts, machine or judgment. Remind the user when a PR depends on one.
+
+- Download the Kaggle CSVs into `data/` (needed before PR 4)
+- Create a Claude API key in the Claude Console, set a monthly spend limit (e.g. $20), and paste it into the local `.env` (needed before PR 9)
+- Before PR 17: create a second key with a lower limit and add it as the GitHub Actions secret `ANTHROPIC_API_KEY`
+- Write PR 9 (agent loop) and PR 14 (eval harness), with Claude Code reviewing
+- Check and correct every label in the 200 eval questions (PR 15)
+- Grade 20 answers by hand to check the judge (PR 16)
+- Record the 2-minute demo video (PR 20)
+- Review, run and merge each PR
