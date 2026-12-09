@@ -4,7 +4,8 @@
 # `uv run --env-file .env` loads settings such as DATABASE_URL from .env.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down ps logs psql migrate ingest-products check-env lint format test check
+.PHONY: help up down ps logs psql migrate ingest-products ingest-reviews ingest-reviews-full \
+	check-env lint format test check
 
 help:
 	@echo Available commands:
@@ -15,6 +16,8 @@ help:
 	@echo   make psql   - open a SQL shell in the database
 	@echo   make migrate - start the database and apply new migrations
 	@echo   make ingest-products - load skincare products from data/product_info.csv
+	@echo   make ingest-reviews  - embed and load a 50k review sample, about 9 minutes
+	@echo   make ingest-reviews-full - embed and load all reviews, about 3 hours
 	@echo   make lint   - check code style without changing files
 	@echo   make format - fix code style in place
 	@echo   make test   - run the tests
@@ -66,3 +69,12 @@ migrate: up
 # Safe to re-run: products are upserted, never deleted.
 ingest-products: migrate
 	uv run --env-file .env python -m skincare_ingest.products
+
+# Safe to re-run and to interrupt: reviews already embedded are skipped, so a
+# second run adds nothing and a stopped run carries on where it left off.
+# The full run includes the 50k sample, so it never re-embeds those.
+ingest-reviews: ingest-products
+	uv run --env-file .env python -m skincare_ingest.reviews --sample 50000
+
+ingest-reviews-full: ingest-products
+	uv run --env-file .env python -m skincare_ingest.reviews
