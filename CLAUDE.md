@@ -105,9 +105,22 @@ make down    stop containers; data stays in the pgdata volume
 make ps      show running containers
 make logs    follow logs
 make psql    SQL shell in the database
+make lint    ruff check + ruff format --check (no changes)
+make format  fix style in place
+make test    pytest
+make check   lint + test: exactly what CI runs
 ```
 
 Later PRs add `make migrate` (PR 3) and `make demo` (PR 20).
+
+### Python workspace and CI
+
+- The root `pyproject.toml` is a **uv workspace root** (not a package). It holds the shared dev tools (ruff, pytest), the ruff and pytest config, and the single `uv.lock`. `api/`, `ingest/` and `evals/` are added as workspace members (each with its own `pyproject.toml` and dependencies) when their first code lands.
+- Repo-level tests live in `tests/`; member packages keep their own tests in their folder. Add new test folders to `testpaths` in the root `pyproject.toml`.
+- After changing dependencies, run `uv lock` and commit `uv.lock`. CI runs `uv sync --locked`, which fails if the lockfile is stale.
+- CI (`.github/workflows/ci.yml`, job `checks`) runs `make check` and validates `docker-compose.yml`. `main` is branch-protected: the `checks` status must pass before merging.
+- ruff also formats Python code blocks inside Markdown files.
+- ESLint for the frontend is added in PR 13, when `web/` has code.
 
 ## Rules
 
@@ -119,6 +132,7 @@ Later PRs add `make migrate` (PR 3) and `make demo` (PR 20).
 
 **Tests**
 - Every PR includes tests, and they run locally before the PR is opened. Report failures honestly.
+- Run `make check` before every push. A PR is only ready when CI is green.
 - Unit and integration tests use **recorded Claude responses** (mocks/fixtures). Tests never call the real Claude API or spend credit.
 - From PR 17 on, the eval smoke set must pass before merging. Every change after PR 17 is judged against the recorded baseline.
 
@@ -177,7 +191,8 @@ Every design choice is backed by a number from a fixed eval set.
 2. Claude Code gives the teaching-mode explanation, then the plan, and waits for approval.
 3. Claude Code creates the branch, writes code and tests, runs them locally, and verifies the "Done when" condition.
 4. Claude Code opens the PR with `gh pr create` using the template below, then gives the teaching-mode walkthrough.
-5. The user reads the diff, runs it, asks questions, merges, and ticks the box in the checklist below.
+5. The user reads the diff, runs it, asks questions, and merges.
+6. Each PR's branch ticks the previous PR's box in the checklist below. Nobody commits directly to `main`.
 
 **PR description template**
 
@@ -203,7 +218,7 @@ Twenty MVP PRs in six phases (about one weekend each), then five stretch PRs. Re
 
 | ✓ | # | PR | What changes | Done when |
 |---|---|---|---|---|
-| [ ] | 1 | Repo skeleton | CLAUDE.md (project brief + this PR list), folders (web, api, ingest, evals, data), README stub, .gitignore covering .env and data/, .env.example, docker-compose.yml with Postgres + pgvector, a Makefile of short commands | `make up` starts Postgres and you can connect; `git status` shows no data or .env files |
+| [x] | 1 | Repo skeleton | CLAUDE.md (project brief + this PR list), folders (web, api, ingest, evals, data), README stub, .gitignore covering .env and data/, .env.example, docker-compose.yml with Postgres + pgvector, a Makefile of short commands | `make up` starts Postgres and you can connect; `git status` shows no data or .env files |
 | [ ] | 2 | CI and code style | GitHub Actions running linters (automatic style checkers) and tests on every PR | The PR shows a green check |
 | [ ] | 3 | Database schema | Migrations (versioned scripts that create tables) for products, review_chunks and request_logs | `make migrate` creates all three tables |
 | [ ] | 4 | Product ingestion | `ingest/products.py`: reads the products CSV, keeps skincare, cleans prices and ingredients, extracts skin-type info where the data has it, loads the products table | Row count matches the CSV; cleaning rules have tests |

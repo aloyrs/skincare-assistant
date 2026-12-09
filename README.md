@@ -26,6 +26,16 @@ make psql                     # SQL shell inside the database
 make down                     # stop (data is kept)
 ```
 
+### Development
+
+Requires [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the dev tools for you.
+
+```powershell
+uv sync        # install Python 3.12 + dev tools into .venv
+make check     # lint + tests, the same checks CI runs on every PR
+make format    # auto-fix code style
+```
+
 The raw data is a public Kaggle dataset of skincare products and reviews (about 8k products and 1M reviews, scraped in March 2023). Download its CSVs into a `data/` folder at the repo root. Ingestion scripts arrive in PRs 4–5.
 
 ## License
