@@ -10,6 +10,7 @@ An AI shopping assistant for skincare. Describe your skin, budget and concerns i
 ```
 web/      chat UI (Next.js)
 api/      agent loop + tools (FastAPI)
+db/       shared schema: SQL migrations + runner
 ingest/   scripts that load the raw data into Postgres
 evals/    test questions + scoring script
 data/     raw CSVs (git-ignored; you create it)
@@ -22,6 +23,7 @@ Requires Docker Desktop and GNU Make.
 ```powershell
 Copy-Item .env.example .env   # bash: cp .env.example .env
 make up                       # starts Postgres + pgvector on localhost:5433
+make migrate                  # creates the tables (safe to re-run)
 make psql                     # SQL shell inside the database
 make down                     # stop (data is kept)
 ```
